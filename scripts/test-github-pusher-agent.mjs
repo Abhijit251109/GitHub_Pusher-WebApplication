@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGitHubPusherRequest, parseAgentTask } from '../lib/github-pusher-agent.js';
+import { buildGitHubPusherRequest, executeGitHubPusherTool, parseAgentTask } from '../lib/github-pusher-agent.js';
+import { preservePrivateRepositoryConsent } from '../lib/github-oauth.js';
 
 test('Groq request is scoped to the selected repository and branch', () => {
   const request = buildGitHubPusherRequest({
@@ -16,10 +17,8 @@ test('Groq request is scoped to the selected repository and branch', () => {
   assert.match(request.instructions, /only authorized repository is owner\/repo/i);
   assert.match(request.instructions, /only authorized branch is feature\/fix-push/i);
   assert.match(request.instructions, /main coordinator/i);
-  assert.match(request.instructions, /role 1 handles GitHub fetch, pull, and push/i);
-  assert.match(request.instructions, /role 2 implements code changes/i);
-  assert.match(request.instructions, /role 3 investigates bugs/i);
-  assert.match(request.instructions, /role 4 independently analyzes the full change/i);
+  assert.match(request.instructions, /Use the available repository tools directly/i);
+  assert.doesNotMatch(request.instructions, /Work through up to four bounded specialist roles/i);
   assert.match(request.instructions, /Before every fetch, pull, or push, recheck/i);
   assert.match(request.instructions, /Before the final response, independently review/i);
   assert.match(request.instructions, /Never access another repository.*force-push/is);
@@ -31,6 +30,31 @@ test('Groq request is scoped to the selected repository and branch', () => {
   assert.equal(request.tools.every(tool => tool.type === 'function'), true);
   assert.deepEqual(request.tools.map(tool => tool.function.name), ['list_repository_files', 'read_repository_file']);
   assert.equal(Object.hasOwn(request, 'multi_agent'), false);
+});
+
+test('private repository consent survives normal re-login and explicit grant enables it', () => {
+  assert.equal(preservePrivateRepositoryConsent(false, true), true);
+  assert.equal(preservePrivateRepositoryConsent(true, false), true);
+  assert.equal(preservePrivateRepositoryConsent(false, false), false);
+});
+
+test('repository listing uses the embedded tree SHA and skips a commit API request', async () => {
+  const calls = [];
+  const result = await executeGitHubPusherTool({
+    name: 'list_repository_files',
+    repoFullName: 'owner/repo',
+    branch: 'main',
+    github: async url => {
+      calls.push(url);
+      if (url.endsWith('/branches/main')) return {
+        commit: { sha: 'a'.repeat(40), commit: { tree: { sha: 'b'.repeat(40) } } }
+      };
+      if (url.endsWith(`/git/trees/${'b'.repeat(40)}?recursive=1`)) return { tree: [{ type: 'blob', path: 'src/app.js', size: 12 }] };
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    }
+  });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(result.files, [{ path: 'src/app.js', size: 12, mode: undefined }]);
 });
 
 test('Groq request rejects invalid repository, task, and GitHub credentials', () => {

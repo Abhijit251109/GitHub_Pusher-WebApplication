@@ -88,9 +88,16 @@ test('OAuth requests public scopes by default and private scopes only after cons
   assert.match(source, /const GITHUB_PUBLIC_SCOPE = 'public_repo'/);
   assert.match(source, /const GITHUB_PRIVATE_SCOPE = 'repo'/);
   assert.match(source, /privateReposRequested \? GITHUB_PRIVATE_SCOPE : GITHUB_PUBLIC_SCOPE/);
+  assert.match(source, /preservePrivateRepositoryConsent\(attempt\.private_repos_requested, existingUser\?\.privateReposEnabled\)/);
   for (const file of ['render.yaml', '.env.example']) {
     assert.doesNotMatch(await fs.readFile(path.join(ROOT, file), 'utf8'), /GITHUB_OAUTH_SCOPE/, file);
   }
+});
+
+test('GitHub Pusher Agent is available to every authenticated account', async () => {
+  const source = await fs.readFile(path.join(ROOT, 'server.js'), 'utf8');
+  assert.match(source, /app\.post\('\/api\/agents\/github-pusher', ensureRequestProtection, requireUser/);
+  assert.doesNotMatch(source, /GITHUB_AGENT_OWNER_ONLY|limited to the configured app owner account/i);
 });
 
 test('a job slot is free by the time its response is written, even if the handler then keeps running', async () => {
