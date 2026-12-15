@@ -1,80 +1,73 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGitHubPusherSession, parseAgentTask } from '../lib/github-pusher-agent.js';
+import { buildGitHubPusherRequest, parseAgentTask } from '../lib/github-pusher-agent.js';
 
-test('GitHub Pusher session is scoped to the selected repository and branch', () => {
-  const session = buildGitHubPusherSession({
-    model: 'gpt-6-sol',
-    vaultId: 'vault-server-side',
-    credentialId: 'credential-server-side',
-    environmentId: 'ccarenv_b64_example',
+test('Groq request is scoped to the selected repository and branch', () => {
+  const request = buildGitHubPusherRequest({
+    model: 'qwen/qwen3.8-27b',
+    githubToken: 'github-user-token',
     repoFullName: 'owner/repo',
     branch: 'feature/fix-push',
     task: 'Fix the authentication regression and run the tests.'
   });
 
-  assert.equal(session.agent.model, 'gpt-6-sol');
-  assert.equal(Object.hasOwn(session.agent, 'name'), false);
-  const mcpTool = session.agent.tools.find(tool => tool.type === 'mcp');
-  assert.equal(mcpTool.credential_id, 'credential-server-side');
-  assert.equal(mcpTool.connection_origin, 'service');
-  assert.deepEqual(session.vault_ids, ['vault-server-side']);
-  assert.deepEqual(session.environment, { type: 'openai_hosted', environment_id: 'ccarenv_b64_example' });
-  assert.equal(session.stream, true);
-  assert.equal(session.agent.multi_agent.enabled, true);
-  assert.equal(session.agent.multi_agent.max_concurrent_subagents, 4);
-  assert.match(session.agent.instructions, /only authorized repository is owner\/repo/i);
-  assert.match(session.agent.instructions, /only authorized branch is feature\/fix-push/i);
-  assert.match(session.agent.instructions, /main coordinator/i);
-  assert.match(session.agent.instructions, /subagent 1 handles GitHub fetch, pull, and push/i);
-  assert.match(session.agent.instructions, /subagent 2 implements code changes/i);
-  assert.match(session.agent.instructions, /subagent 3 investigates bugs/i);
-  assert.match(session.agent.instructions, /subagent 4 independently analyzes the full change/i);
-  assert.match(session.agent.instructions, /Before every fetch, pull, or push, recheck/i);
-  assert.match(session.agent.instructions, /Before the final response, independently review the complete result/i);
-  assert.match(session.agent.instructions, /Never access another repository.*force-push/is);
-  assert.match(session.input, /Target repository: owner\/repo/);
-  assert.match(session.input, /Target branch: feature\/fix-push/);
-  assert.match(session.agent.instructions, /NOT AUTHORIZED — READ-ONLY/);
-  assert.match(session.agent.instructions, /do not edit, commit, or push/i);
+  assert.equal(request.model, 'qwen/qwen3.8-27b');
+  assert.equal(request.stream, true);
+  assert.equal(request.reasoning.effort, 'high');
+  assert.match(request.instructions, /only authorized repository is owner\/repo/i);
+  assert.match(request.instructions, /only authorized branch is feature\/fix-push/i);
+  assert.match(request.instructions, /main coordinator/i);
+  assert.match(request.instructions, /role 1 handles GitHub fetch, pull, and push/i);
+  assert.match(request.instructions, /role 2 implements code changes/i);
+  assert.match(request.instructions, /role 3 investigates bugs/i);
+  assert.match(request.instructions, /role 4 independently analyzes the full change/i);
+  assert.match(request.instructions, /Before every fetch, pull, or push, recheck/i);
+  assert.match(request.instructions, /Before the final response, independently review/i);
+  assert.match(request.instructions, /Never access another repository.*force-push/is);
+  assert.match(request.input, /Target repository: owner\/repo/);
+  assert.match(request.input, /Target branch: feature\/fix-push/);
+  assert.match(request.instructions, /NOT AUTHORIZED — READ-ONLY/);
+  assert.match(request.instructions, /do not edit, commit, or push/i);
+
+  const mcpTool = request.tools.find(tool => tool.type === 'mcp');
+  assert.equal(mcpTool.server_url, 'https://mcp.github.com/v1');
+  assert.equal(mcpTool.headers.Authorization, 'Bearer github-user-token');
+  assert.equal(mcpTool.require_approval, 'never');
+  assert.equal(Object.hasOwn(request, 'multi_agent'), false);
 });
 
-test('GitHub Pusher session rejects invalid repository, task, and credentials', () => {
+test('Groq request rejects invalid repository, task, and GitHub credentials', () => {
   const valid = {
-    model: 'gpt-6-sol',
-    vaultId: 'vault-server-side',
-    credentialId: 'credential-server-side',
-    environmentId: '',
+    model: 'qwen/qwen3.8-27b',
+    githubToken: 'github-user-token',
     repoFullName: 'owner/repo',
     branch: 'main',
-    task: 'Run project tests.'
+    task: 'Run project checks.'
   };
   for (const repoFullName of ['owner', 'owner/repo/extra', '../repo', 'owner/repo?x=1']) {
-    assert.throws(() => buildGitHubPusherSession({ ...valid, repoFullName }), { code: 'INVALID_AGENT_REPOSITORY' });
+    assert.throws(() => buildGitHubPusherRequest({ ...valid, repoFullName }), { code: 'INVALID_AGENT_REPOSITORY' });
   }
-  assert.throws(() => buildGitHubPusherSession({ ...valid, branch: '-main' }), { code: 'INVALID_BRANCH' });
-  assert.throws(() => buildGitHubPusherSession({ ...valid, vaultId: '' }), { code: 'GITHUB_AGENT_NOT_CONFIGURED' });
-  const withoutCredentialId = buildGitHubPusherSession({ ...valid, credentialId: '' });
-  assert.equal(Object.hasOwn(withoutCredentialId.agent.tools.find(tool => tool.type === 'mcp'), 'credential_id'), false);
+  assert.throws(() => buildGitHubPusherRequest({ ...valid, branch: '-main' }), { code: 'INVALID_BRANCH' });
+  assert.throws(() => buildGitHubPusherRequest({ ...valid, githubToken: '' }), { code: 'GITHUB_NOT_CONNECTED' });
   for (const task of ['', '  ', 'x'.repeat(4001), 'read\0secrets']) {
     assert.throws(() => parseAgentTask(task), { code: 'INVALID_AGENT_TASK' });
   }
 });
 
-test('GitHub Pusher write operations require explicit task-level authorization', () => {
+test('GitHub write operations require explicit task-level authorization', () => {
   const base = {
-    model: 'gpt-6-sol', vaultId: 'vault-server-side', credentialId: '',
-    environmentId: '', repoFullName: 'owner/repo', branch: 'main'
+    model: 'qwen/qwen3.8-27b', githubToken: 'github-user-token',
+    repoFullName: 'owner/repo', branch: 'main'
   };
-  const readOnly = buildGitHubPusherSession({
+  const readOnly = buildGitHubPusherRequest({
     ...base,
     task: 'Inspect this repository and report its current branch and project structure. Do not modify or push anything.'
   });
-  assert.match(readOnly.agent.instructions, /NOT AUTHORIZED — READ-ONLY/);
+  assert.match(readOnly.instructions, /NOT AUTHORIZED — READ-ONLY/);
 
-  const authorized = buildGitHubPusherSession({
+  const authorized = buildGitHubPusherRequest({
     ...base,
     task: 'Please make the requested fix, run tests, and commit and push the changes.'
   });
-  assert.match(authorized.agent.instructions, /EXPLICITLY AUTHORIZED by the task/);
+  assert.match(authorized.instructions, /EXPLICITLY AUTHORIZED by the task/);
 });

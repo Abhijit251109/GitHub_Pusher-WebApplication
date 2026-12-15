@@ -12,7 +12,7 @@ import { AppError, errorResponse, createOriginPolicy, parseTrustProxy, parseBran
 import { createGitRunner, withGitAuth, gitAuthEnv, checkGitCredentials } from './lib/git.js';
 import { parseEditorPath, listEditorDirectory, readEditorFile, parseFileEdit, writeEditorFile } from './lib/project-files.js';
 import { remoteRefUrl, remoteMatchesKnownCommit } from './lib/sync-preflight.js';
-import { buildGitHubPusherSession, parseAgentTask } from './lib/github-pusher-agent.js';
+import { buildGitHubPusherRequest, parseAgentTask } from './lib/github-pusher-agent.js';
 
 const app = express();
 const env = (name, fallback, range) => envInt(process.env, name, fallback, range);
@@ -53,12 +53,9 @@ const EDITOR_CACHE_MAX_MB = env('EDITOR_CACHE_MAX_MB', 80, { min: 1 });
 const GIT_TIMEOUT_MS = env('GIT_TIMEOUT_MS', 5 * 60 * 1000, { min: 1000 });
 const JOB_TIMEOUT_MS = env('JOB_TIMEOUT_MS', 10 * 60 * 1000, { min: 1000 });
 const GITHUB_TIMEOUT_MS = 30 * 1000;
-const OPENAI_AGENT_TIMEOUT_MS = env('OPENAI_AGENT_TIMEOUT_MS', 15 * 60 * 1000, { min: 1000 });
-const OPENAI_AGENT_MODEL = process.env.OPENAI_AGENT_MODEL || 'gpt-6-sol';
-const OPENAI_AGENT_ENVIRONMENT_ID = process.env.OPENAI_AGENT_ENVIRONMENT_ID || '';
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
-const OPENAI_GITHUB_VAULT_ID = process.env.OPENAI_GITHUB_VAULT_ID || '';
-const OPENAI_GITHUB_CREDENTIAL_ID = process.env.OPENAI_GITHUB_CREDENTIAL_ID || '';
+const GROQ_AGENT_TIMEOUT_MS = env('GROQ_AGENT_TIMEOUT_MS', 15 * 60 * 1000, { min: 1000 });
+const GROQ_AGENT_MODEL = process.env.GROQ_AGENT_MODEL || 'qwen/qwen3.8-27b';
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const SUPABASE_TIMEOUT_MS = env('SUPABASE_TIMEOUT_MS', 5 * 60 * 1000, { min: 1000 });
 const APP_NAME = process.env.APP_NAME || 'GitHub Pusher Studio';
 const SESSION_COOKIE = 'gpp_session';
@@ -1387,8 +1384,8 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
   if (!ALLOWED_GITHUB_USER_IDS.has(String(user.id))) {
     return res.status(403).json({ error: 'The GitHub Pusher Agent is limited to the configured app owner account.', code: 'GITHUB_AGENT_OWNER_ONLY' });
   }
-  if (!OPENAI_API_KEY || !OPENAI_GITHUB_VAULT_ID) {
-    return res.status(503).json({ error: 'The GitHub Pusher Agent is not configured on the server.', code: 'GITHUB_AGENT_NOT_CONFIGURED' });
+  if (!GROQ_API_KEY || /^YOUR_/i.test(GROQ_API_KEY.trim())) {
+    return res.status(503).json({ error: 'The GitHub Pusher Agent needs a Groq API key in the server environment.', code: 'GROQ_AGENT_NOT_CONFIGURED' });
   }
 
   let projectId;
@@ -1404,11 +1401,11 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
     if (!project.repoFullName) {
       return res.status(422).json({ error: 'Connect this project to GitHub before using the coding agent.', code: 'PROJECT_NOT_CONNECTED' });
     }
-    session = buildGitHubPusherSession({
-      model: OPENAI_AGENT_MODEL,
-      vaultId: OPENAI_GITHUB_VAULT_ID,
-      credentialId: OPENAI_GITHUB_CREDENTIAL_ID,
-      environmentId: OPENAI_AGENT_ENVIRONMENT_ID,
+    const githubToken = await userToken(user);
+    if (!githubToken) throw new AppError('GITHUB_NOT_CONNECTED', 'Reconnect GitHub before using the coding agent.', { status: 401 });
+    session = buildGitHubPusherRequest({
+      model: GROQ_AGENT_MODEL,
+      githubToken,
       repoFullName: project.repoFullName,
       branch: project.branch || 'main',
       task
@@ -1418,20 +1415,19 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
   }
 
   const disconnected = new AbortController();
-  const deadline = AbortSignal.timeout(OPENAI_AGENT_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(GROQ_AGENT_TIMEOUT_MS);
   const signal = AbortSignal.any([disconnected.signal, deadline]);
-  res.setTimeout(OPENAI_AGENT_TIMEOUT_MS);
+  res.setTimeout(GROQ_AGENT_TIMEOUT_MS);
   res.on('close', () => {
     if (!res.writableEnded) disconnected.abort();
   });
 
   try {
-    const upstream = await fetch('https://api.openai.com/v1/agents/sessions', {
+    const upstream = await fetch('https://api.groq.com/openai/v1/responses', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-        'OpenAI-Beta': 'agents=v1'
+        Authorization: `Bearer ${GROQ_API_KEY}`,
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify(session),
       signal
@@ -1447,17 +1443,17 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
       } catch {
         await upstream.body?.cancel().catch(() => {});
       }
-      console.warn(`OpenAI Agents API rejected session: HTTP ${upstream.status}${upstreamDetail ? ` (${upstreamDetail})` : ''}`);
+      console.warn(`Groq API rejected agent request: HTTP ${upstream.status}${upstreamDetail ? ` (${upstreamDetail})` : ''}`);
       const status = upstream.status === 401 || upstream.status === 403 ? 502 : upstream.status === 429 ? 429 : 502;
       throw new AppError(
-        'OPENAI_AGENT_FAILED',
-        status === 429 ? 'The coding agent is busy or its usage limit was reached. Try again later.' : 'The coding agent could not start. Check the server OpenAI configuration and server logs for the upstream error details.',
-        { status, internal: `OpenAI Agents API returned HTTP ${upstream.status}${upstreamDetail ? ` (${upstreamDetail})` : ''}.` }
+        status === 429 ? 'GROQ_AGENT_RATE_LIMITED' : 'GROQ_AGENT_FAILED',
+        status === 429 ? 'The Groq free-tier limit was reached. Try again after the limit resets.' : 'The coding agent could not start. Check the Groq server configuration and server logs for the upstream error details.',
+        { status, internal: `Groq API returned HTTP ${upstream.status}${upstreamDetail ? ` (${upstreamDetail})` : ''}.` }
       );
     }
     if (!upstream.body || !upstream.headers.get('content-type')?.includes('text/event-stream')) {
       await upstream.body?.cancel();
-      throw new AppError('OPENAI_AGENT_INVALID_RESPONSE', 'The coding agent returned an unexpected response.', { status: 502 });
+      throw new AppError('GROQ_AGENT_INVALID_RESPONSE', 'The coding agent returned an unexpected response.', { status: 502 });
     }
 
     res.status(200).set({
@@ -1481,7 +1477,8 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
           const event = JSON.parse(data);
           const type = String(event.type || block.match(/^event:\s*(.+)$/m)?.[1] || 'unknown');
           if (/failed|error/.test(type)) {
-            const detail = event.error && typeof event.error === 'object' ? event.error : {};
+            const responseError = event.response?.error;
+            const detail = event.error && typeof event.error === 'object' ? event.error : responseError && typeof responseError === 'object' ? responseError : {};
             const code = typeof detail.code === 'string' ? detail.code.slice(0, 120) : '';
             const message = typeof detail.message === 'string' ? detail.message.replace(/[\r\n]+/g, ' ').slice(0, 500) : '';
             console.warn(`GitHub Pusher Agent event ${type}${code ? ` code=${code}` : ''}${message ? ` message=${message}` : ''}`);
@@ -1502,7 +1499,7 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
     if (disconnected.signal.aborted || res.destroyed) return;
     if (!res.headersSent) {
       if (deadline.aborted) {
-        return sendError(res, new AppError('OPENAI_AGENT_TIMEOUT', 'The coding agent took too long to respond. Try again.', { status: 504 }), 'GitHub Pusher Agent');
+        return sendError(res, new AppError('GROQ_AGENT_TIMEOUT', 'The coding agent took too long to respond. Try again.', { status: 504 }), 'GitHub Pusher Agent');
       }
       return sendError(res, e, 'GitHub Pusher Agent');
     }

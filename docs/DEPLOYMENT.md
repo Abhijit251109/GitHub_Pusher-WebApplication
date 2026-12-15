@@ -61,16 +61,13 @@ Use the numeric GitHub user ID, not the username. The server denies every other 
 
 ## 5. Configure the GitHub Pusher coding agent (optional)
 
-The Coding Agent action is available only to the configured app owner and only for a project linked to a GitHub repository. It uses the selected project's repository and branch, and the user must explicitly confirm before each run. Its changes are made to the GitHub remote; use **Fetch Changes** afterward to sync them into the project workspace.
+The Coding Agent action is available only to the configured app owner and only for a project linked to a GitHub repository. It uses the selected project's repository and branch, with GitHub access from the signed-in user's existing OAuth connection. The user must explicitly confirm before each run. Its changes are made to the GitHub remote; use **Fetch Changes** afterward to sync them into the project workspace.
 
-1. Make sure your OpenAI project has access to the Agents API and the configured model (`gpt-6-sol` by default).
-2. Manage vaults through the OpenAI Vault API; there may be no dashboard UI for them. See the [Vaults guide](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults). To find existing IDs, call `GET https://api.openai.com/v1/vaults`, then `GET https://api.openai.com/v1/vaults/{vault_id}/credentials`; these return IDs and credential metadata, never secret values. For a restricted OpenAI project key, grant `api.vaults.read` for listing and `api.vaults.write` for creating or updating vaults and credentials. If needed, create a vault and add a GitHub MCP credential bound to `https://api.githubcopilot.com/mcp/`, using a GitHub token authorized for the repositories the agent should access. Save the vault ID and credential ID. The credential ID is optional in this app when the vault has only one credential matching that MCP URL.
-3. Add `OPENAI_API_KEY` and `OPENAI_GITHUB_VAULT_ID` to the Render service environment. Optionally set `OPENAI_GITHUB_CREDENTIAL_ID` to select one credential when multiple matching credentials are in the vault. Keep these values out of the frontend, source control, and logs.
-4. Set `OPENAI_AGENT_ENVIRONMENT_ID` to the OpenAI-hosted environment ID. This is passed to the Agents API as an `openai_hosted` environment.
-5. Confirm `ALLOWED_GITHUB_USER_IDS` contains your numeric GitHub user ID. The app deliberately limits this shared server-side GitHub MCP credential to the allowlisted owner.
-6. Optionally adjust `OPENAI_AGENT_MODEL`, `OPENAI_AGENT_TIMEOUT_MS`, and `RATE_LIMIT_AGENT_PER_15_MIN`.
+1. Create a Groq API key and add it as `GROQ_API_KEY` in the server environment. The repository template uses `YOUR_GROQ_API_KEY` as a placeholder; replace it with the key before enabling the agent. Keep the key server-side and out of source control, frontend code, and logs.
+2. Confirm `ALLOWED_GITHUB_USER_IDS` contains your numeric GitHub user ID. The app limits this shared agent feature to the allowlisted owner.
+3. Optionally adjust `GROQ_AGENT_MODEL`, `GROQ_AGENT_TIMEOUT_MS`, and `RATE_LIMIT_AGENT_PER_15_MIN`. The default model is `qwen/qwen3.8-27b`.
 
-The frontend streams the session response from the Render API. `CODEX_API_KEY` and `codex exec-server` are for a separate Codex CLI connection and are not used by this web app; configure an Agents API key as `OPENAI_API_KEY`. No Supabase schema change is needed for this feature.
+The agent streams a Groq Responses API session and connects to GitHub through Groq's remote MCP support. The signed-in user's GitHub OAuth token is sent to Groq as the MCP authorization header so Groq can forward it to GitHub's MCP service; Groq documents that these headers are sent only to the configured MCP server and redacted from its logs. The coordinator follows four specialist workflow roles for GitHub synchronization, implementation, debugging/checks, and independent review. These are roles in one agent workflow; Groq does not expose the previous OpenAI subagent-count control. No Supabase schema change is needed for this feature.
 
 ## 6. GitHub Pages deployment
 
