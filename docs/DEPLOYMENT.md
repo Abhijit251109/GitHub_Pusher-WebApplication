@@ -65,7 +65,7 @@ The Coding Agent action is available only to the configured app owner and only f
 
 1. Create a Groq API key and add it as `GROQ_API_KEY` in the server environment. The repository template uses `YOUR_GROQ_API_KEY` as a placeholder; replace it with the key before enabling the agent. Keep the key server-side and out of source control, frontend code, and logs.
 2. Confirm `ALLOWED_GITHUB_USER_IDS` contains your numeric GitHub user ID. The app limits this shared agent feature to the allowlisted owner.
-3. Optionally adjust `GROQ_AGENT_MODEL`, `GROQ_AGENT_TIMEOUT_MS`, and `RATE_LIMIT_AGENT_PER_15_MIN`. The default model is `qwen/qwen3.8-27b`.
+3. Optionally adjust `GROQ_AGENT_MODEL`, `GROQ_AGENT_TIMEOUT_MS`, and `RATE_LIMIT_AGENT_PER_15_MIN`. The default model is `openai/gpt-oss-120b`.
 
 The agent uses Groq Chat Completions with local function tools. The signed-in user's GitHub OAuth token stays on the backend and is used by the app to read the selected repository and commit authorized changes through GitHub's REST API. The coordinator follows four specialist workflow roles for GitHub synchronization, implementation, debugging/checks, and independent review. These are roles in one agent workflow; Groq does not expose the previous OpenAI subagent-count control. No Supabase schema change is needed for this feature.
 

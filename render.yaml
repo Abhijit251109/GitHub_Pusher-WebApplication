@@ -69,7 +69,7 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_AGENT_MODEL
-        value: qwen/qwen3.8-27b
+        value: openai/gpt-oss-120b
       - key: GROQ_AGENT_TIMEOUT_MS
         value: "900000"
       - key: RATE_LIMIT_AGENT_PER_15_MIN
