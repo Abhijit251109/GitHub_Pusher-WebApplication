@@ -296,7 +296,7 @@
             <label><input type="checkbox" id="agentPermPush"> Push changes to GitHub</label>
           </div>
         </details>
-        <p class="agent-permission-note">Safety rule: commit and push are separate switches, but both must be enabled for a remote file update. When either is off, the agent can only return a validated change proposal. Checks can be dispatched only to workflows that support <code>workflow_dispatch</code>.</p>
+        <p class="agent-permission-note">Safety rule: commit and push are separate switches, but both must be enabled for a remote file update. When both are not enabled, any file changes are returned as a validated proposal only. Checks can be dispatched only to workflows that support <code>workflow_dispatch</code>.</p>
         <p id="agentPermissionSummary" class="muted" aria-live="polite"></p>
       </section>
       <label for="agentTask">Task for the agent</label>

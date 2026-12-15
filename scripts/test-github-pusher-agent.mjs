@@ -143,7 +143,7 @@ test('task-level prohibition still disables file writing even with a write prese
   assert.equal(request.permissions.edit_files, false);
   assert.equal(request.permissions.commit_changes, false);
   assert.deepEqual(request.tools.map(tool => tool.function.name), [
-    'list_repository_files', 'read_repository_file', 'create_repository_branch', 'run_repository_checks'
+    'list_repository_files', 'read_repository_file', 'run_repository_checks'
   ]);
 });
 
