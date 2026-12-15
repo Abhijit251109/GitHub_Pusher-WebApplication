@@ -13,6 +13,7 @@ import { createGitRunner, withGitAuth, gitAuthEnv, checkGitCredentials } from '.
 import { parseEditorPath, listEditorDirectory, readEditorFile, parseFileEdit, writeEditorFile } from './lib/project-files.js';
 import { remoteRefUrl, remoteMatchesKnownCommit } from './lib/sync-preflight.js';
 import { buildGitHubPusherRequest, executeGitHubPusherTool, parseAgentTask } from './lib/github-pusher-agent.js';
+import { preservePrivateRepositoryConsent } from './lib/github-oauth.js';
 
 const app = express();
 const env = (name, fallback, range) => envInt(process.env, name, fallback, range);
@@ -1038,13 +1039,14 @@ app.get('/auth/github/callback', authLimit, async (req, res) => {
     const ghUser = await githubFetch('https://api.github.com/user', { headers: githubHeaders(tokenData.access_token) });
     const userId = String(ghUser.id);
     if (REQUIRE_GITHUB_ALLOWLIST && !ALLOWED_GITHUB_USER_IDS.has(userId)) return res.status(403).send('This GitHub account is not authorized to use this application.');
+    const existingUser = await dbGetUser(userId);
     const user = {
       id: userId, login: ghUser.login, name: ghUser.name || ghUser.login, avatar: ghUser.avatar_url,
       githubTokenEnc: encrypt(tokenData.access_token),
       githubRefreshTokenEnc: tokenData.refresh_token ? encrypt(tokenData.refresh_token) : null,
       githubExpiresAt: tokenData.expires_in ? Date.now() + Number(tokenData.expires_in) * 1000 : null,
       githubRefreshExpiresAt: tokenData.refresh_token_expires_in ? Date.now() + Number(tokenData.refresh_token_expires_in) * 1000 : null,
-      privateReposEnabled: attempt.private_repos_requested === true
+      privateReposEnabled: preservePrivateRepositoryConsent(attempt.private_repos_requested, existingUser?.privateReposEnabled)
     };
     await dbUserUpsert(user);
     if (attempt.return_to) {
@@ -1384,9 +1386,6 @@ app.get('/api/github/branches', async (req, res) => {
 });
 app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agentLimit, async (req, res) => {
   const user = req.auth.user;
-  if (!ALLOWED_GITHUB_USER_IDS.has(String(user.id))) {
-    return res.status(403).json({ error: 'The GitHub Pusher Agent is limited to the configured app owner account.', code: 'GITHUB_AGENT_OWNER_ONLY' });
-  }
   if (!GROQ_API_KEY || /^YOUR_/i.test(GROQ_API_KEY.trim())) {
     return res.status(503).json({ error: 'The GitHub Pusher Agent needs a Groq API key in the server environment.', code: 'GROQ_AGENT_NOT_CONFIGURED' });
   }
@@ -1465,7 +1464,7 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
       const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: session.model, messages, tools: session.tools, tool_choice: 'auto', parallel_tool_calls: false, max_completion_tokens: 8192 }),
+        body: JSON.stringify({ model: session.model, messages, tools: session.tools, tool_choice: 'auto', parallel_tool_calls: true, max_completion_tokens: 8192 }),
         signal
       });
       const payload = await upstream.json().catch(() => ({}));
@@ -1491,7 +1490,7 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
         break;
       }
       messages.push({ role: 'assistant', content: assistant.content || null, tool_calls: toolCalls });
-      for (const call of toolCalls) {
+      const executeToolCall = async call => {
         if (disconnected.signal.aborted) return;
         const name = call?.function?.name;
         let result;
@@ -1504,7 +1503,19 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
         } catch (error) {
           result = { error: error instanceof AppError ? error.message : 'The GitHub tool request failed.' };
         }
-        messages.push({ role: 'tool', tool_call_id: String(call.id || ''), content: JSON.stringify(result) });
+        return { call, result };
+      };
+      const independentReads = toolCalls.length > 1 && toolCalls.every(call => call?.function?.name === 'read_repository_file');
+      const toolResults = independentReads
+        ? await Promise.all(toolCalls.map(executeToolCall))
+        : await (async () => {
+          const results = [];
+          for (const call of toolCalls) results.push(await executeToolCall(call));
+          return results;
+        })();
+      for (const item of toolResults) {
+        if (!item) continue;
+        messages.push({ role: 'tool', tool_call_id: String(item.call.id || ''), content: JSON.stringify(item.result) });
       }
     }
     if (!completed) throw new AppError('GROQ_AGENT_TURN_LIMIT', 'The coding agent reached its tool-call limit before finishing. Try a smaller task.', { status: 502 });
