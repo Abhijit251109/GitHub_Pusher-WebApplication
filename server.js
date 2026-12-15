@@ -12,7 +12,7 @@ import { AppError, errorResponse, createOriginPolicy, parseTrustProxy, parseBran
 import { createGitRunner, withGitAuth, gitAuthEnv, checkGitCredentials } from './lib/git.js';
 import { parseEditorPath, listEditorDirectory, readEditorFile, parseFileEdit, writeEditorFile } from './lib/project-files.js';
 import { remoteRefUrl, remoteMatchesKnownCommit } from './lib/sync-preflight.js';
-import { buildGitHubPusherRequest, parseAgentTask } from './lib/github-pusher-agent.js';
+import { buildGitHubPusherRequest, executeGitHubPusherTool, parseAgentTask } from './lib/github-pusher-agent.js';
 
 const app = express();
 const env = (name, fallback, range) => envInt(process.env, name, fallback, range);
@@ -792,15 +792,18 @@ function githubHeaders(token) {
 // errors, timeouts and 5xx; writes (POST/DELETE) are never retried.
 // `onResponse` receives the successful Response, for callers that need its headers.
 async function githubFetch(url, { onResponse, ...options } = {}) {
-  const retries = (options.method || 'GET').toUpperCase() === 'GET' ? 2 : 0;
+  const { signal: externalSignal, ...requestOptions } = options;
+  const retries = (requestOptions.method || 'GET').toUpperCase() === 'GET' ? 2 : 0;
   for (let attempt = 0; ; attempt++) {
+    const requestSignal = externalSignal ? AbortSignal.any([externalSignal, AbortSignal.timeout(GITHUB_TIMEOUT_MS)]) : AbortSignal.timeout(GITHUB_TIMEOUT_MS);
     let r;
     try {
-      r = await fetch(url, { ...options, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
+      r = await fetch(url, { ...requestOptions, signal: requestSignal });
     } catch (e) {
+      if (externalSignal?.aborted) throw new AppError('GITHUB_REQUEST_CANCELLED', 'The GitHub request was cancelled.', { status: 499 });
       if (attempt < retries) { await sleep(500 * 3 ** attempt); continue; }
-      if (e.name === 'TimeoutError') throw new AppError('GITHUB_TIMEOUT', 'GitHub did not respond in time. Try again in a moment.', { status: 504, internal: `${options.method || 'GET'} ${url}: timed out after ${GITHUB_TIMEOUT_MS} ms` });
-      throw new AppError('GITHUB_UNREACHABLE', 'Could not reach GitHub. Try again in a moment.', { status: 502, internal: `${options.method || 'GET'} ${url}: ${e.cause?.code || e.message}` });
+      if (e.name === 'TimeoutError') throw new AppError('GITHUB_TIMEOUT', 'GitHub did not respond in time. Try again in a moment.', { status: 504, internal: `${requestOptions.method || 'GET'} ${url}: timed out after ${GITHUB_TIMEOUT_MS} ms` });
+      throw new AppError('GITHUB_UNREACHABLE', 'Could not reach GitHub. Try again in a moment.', { status: 502, internal: `${requestOptions.method || 'GET'} ${url}: ${e.cause?.code || e.message}` });
     }
     if (r.status >= 500 && attempt < retries) { await r.body?.cancel(); await sleep(500 * 3 ** attempt); continue; }
     const text = await r.text();
@@ -1391,6 +1394,9 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
   let projectId;
   let task;
   let session;
+  let githubToken;
+  let repoFullName;
+  let branch;
   try {
     projectId = parseProjectId(req.body?.projectId);
     task = parseAgentTask(req.body?.task);
@@ -1401,13 +1407,18 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
     if (!project.repoFullName) {
       return res.status(422).json({ error: 'Connect this project to GitHub before using the coding agent.', code: 'PROJECT_NOT_CONNECTED' });
     }
-    const githubToken = await userToken(user);
+    githubToken = await userToken(user);
     if (!githubToken) throw new AppError('GITHUB_NOT_CONNECTED', 'Reconnect GitHub before using the coding agent.', { status: 401 });
+    repoFullName = project.repoFullName;
+    branch = project.branch || 'main';
+    const [owner, repoName] = repoFullName.split('/');
+    const repoInfo = await githubFetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`, { headers: githubHeaders(githubToken) });
+    assertGitHubRepoAccess(user, repoInfo);
     session = buildGitHubPusherRequest({
       model: GROQ_AGENT_MODEL,
       githubToken,
-      repoFullName: project.repoFullName,
-      branch: project.branch || 'main',
+      repoFullName,
+      branch,
       task
     });
   } catch (e) {
@@ -1422,90 +1433,90 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
     if (!res.writableEnded) disconnected.abort();
   });
 
+  res.status(200).set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.flushHeaders();
+  const heartbeat = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(': keep-alive\n\n'); }, 15000);
+  const sendAgentEvent = (type, payload = {}) => {
+    if (res.destroyed || res.writableEnded) return;
+    res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
+  };
+  const sendAgentText = text => sendAgentEvent('response.output_text.delta', { delta: text });
+
   try {
-    const upstream = await fetch('https://api.groq.com/openai/v1/responses', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${GROQ_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(session),
-      signal
+    const github = (url, options = {}) => githubFetch(url, {
+      ...options,
+      signal,
+      headers: { ...githubHeaders(githubToken), ...(options.headers || {}), ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
     });
-    if (!upstream.ok) {
-      let upstreamDetail = '';
-      try {
-        const payload = await upstream.json();
+    const messages = [
+      { role: 'system', content: session.instructions },
+      { role: 'user', content: session.input }
+    ];
+    sendAgentEvent('response.created', { response: { status: 'in_progress' } });
+    sendAgentText('Agent connected. Reviewing the selected repository and branch…\n');
+    let completed = false;
+    for (let turn = 0; turn < 12; turn++) {
+      if (disconnected.signal.aborted) return;
+      const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: session.model, messages, tools: session.tools, tool_choice: 'auto', parallel_tool_calls: false, max_completion_tokens: 8192 }),
+        signal
+      });
+      const payload = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
         const detail = payload?.error || payload;
         const code = typeof detail?.code === 'string' ? detail.code.slice(0, 120) : '';
         const message = typeof detail?.message === 'string' ? detail.message.replace(/[\r\n]+/g, ' ').slice(0, 500) : '';
-        upstreamDetail = [code && `code=${code}`, message && `message=${message}`].filter(Boolean).join(' ');
-      } catch {
-        await upstream.body?.cancel().catch(() => {});
+        const status = upstream.status === 429 ? 429 : 502;
+        const errorCode = status === 429 ? 'GROQ_AGENT_RATE_LIMITED' : 'GROQ_AGENT_FAILED';
+        const errorMessage = status === 429 ? 'The Groq free-tier limit was reached. Try again after the limit resets.' : 'Groq could not complete the coding-agent request. Check the server logs for its upstream error.';
+        console.warn(`Groq API rejected agent request: HTTP ${upstream.status}${code ? ` code=${code}` : ''}${message ? ` message=${message}` : ''}`);
+        throw new AppError(errorCode, errorMessage, { status, internal: `Groq API returned HTTP ${upstream.status}${code ? ` code=${code}` : ''}${message ? ` message=${message}` : ''}.` });
       }
-      console.warn(`Groq API rejected agent request: HTTP ${upstream.status}${upstreamDetail ? ` (${upstreamDetail})` : ''}`);
-      const status = upstream.status === 401 || upstream.status === 403 ? 502 : upstream.status === 429 ? 429 : 502;
-      throw new AppError(
-        status === 429 ? 'GROQ_AGENT_RATE_LIMITED' : 'GROQ_AGENT_FAILED',
-        status === 429 ? 'The Groq free-tier limit was reached. Try again after the limit resets.' : 'The coding agent could not start. Check the Groq server configuration and server logs for the upstream error details.',
-        { status, internal: `Groq API returned HTTP ${upstream.status}${upstreamDetail ? ` (${upstreamDetail})` : ''}.` }
-      );
-    }
-    if (!upstream.body || !upstream.headers.get('content-type')?.includes('text/event-stream')) {
-      await upstream.body?.cancel();
-      throw new AppError('GROQ_AGENT_INVALID_RESPONSE', 'The coding agent returned an unexpected response.', { status: 502 });
-    }
-
-    res.status(200).set({
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no'
-    });
-    res.flushHeaders();
-    const streamDecoder = new TextDecoder();
-    let eventBuffer = '';
-    for await (const chunk of upstream.body) {
-      if (res.destroyed || disconnected.signal.aborted) break;
-      eventBuffer += streamDecoder.decode(chunk, { stream: true });
-      const eventBlocks = eventBuffer.split(/\r?\n\r?\n/);
-      eventBuffer = eventBlocks.pop() || '';
-      for (const block of eventBlocks) {
-        const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
-        if (!data || data === '[DONE]') continue;
+      const choice = payload?.choices?.[0];
+      const assistant = choice?.message;
+      if (!assistant || typeof assistant !== 'object') throw new AppError('GROQ_AGENT_INVALID_RESPONSE', 'Groq returned an unexpected coding-agent response.', { status: 502 });
+      const toolCalls = Array.isArray(assistant.tool_calls) ? assistant.tool_calls : [];
+      if (!toolCalls.length) {
+        const answer = typeof assistant.content === 'string' ? assistant.content.trim() : '';
+        if (answer) sendAgentText(`\n${answer}\n`);
+        sendAgentEvent('response.completed', { response: { status: 'completed' } });
+        completed = true;
+        break;
+      }
+      messages.push({ role: 'assistant', content: assistant.content || null, tool_calls: toolCalls });
+      for (const call of toolCalls) {
+        if (disconnected.signal.aborted) return;
+        const name = call?.function?.name;
+        let result;
         try {
-          const event = JSON.parse(data);
-          const type = String(event.type || block.match(/^event:\s*(.+)$/m)?.[1] || 'unknown');
-          if (/failed|error/.test(type)) {
-            const responseError = event.response?.error;
-            const detail = event.error && typeof event.error === 'object' ? event.error : responseError && typeof responseError === 'object' ? responseError : {};
-            const code = typeof detail.code === 'string' ? detail.code.slice(0, 120) : '';
-            const message = typeof detail.message === 'string' ? detail.message.replace(/[\r\n]+/g, ' ').slice(0, 500) : '';
-            console.warn(`GitHub Pusher Agent event ${type}${code ? ` code=${code}` : ''}${message ? ` message=${message}` : ''}`);
-          }
-        } catch {
-          // Ignore non-JSON event data; the original stream is still forwarded unchanged.
+          const args = JSON.parse(call?.function?.arguments || '{}');
+          if (name === 'list_repository_files') sendAgentText('Listing files…\n');
+          else if (name === 'read_repository_file') sendAgentText('Reading repository files…\n');
+          else if (name === 'commit_repository_changes') sendAgentText('Reviewing and pushing the authorized changes…\n');
+          result = await executeGitHubPusherTool({ name, args, repoFullName, branch, writeAuthorized: session.writeAuthorized, github });
+        } catch (error) {
+          result = { error: error instanceof AppError ? error.message : 'The GitHub tool request failed.' };
         }
-      }
-      if (!res.write(chunk)) {
-        await Promise.race([
-          new Promise(resolve => res.once('drain', resolve)),
-          new Promise(resolve => res.once('close', resolve))
-        ]);
+        messages.push({ role: 'tool', tool_call_id: String(call.id || ''), content: JSON.stringify(result) });
       }
     }
+    if (!completed) throw new AppError('GROQ_AGENT_TURN_LIMIT', 'The coding agent reached its tool-call limit before finishing. Try a smaller task.', { status: 502 });
     if (!res.destroyed && !res.writableEnded) res.end();
   } catch (e) {
     if (disconnected.signal.aborted || res.destroyed) return;
-    if (!res.headersSent) {
-      if (deadline.aborted) {
-        return sendError(res, new AppError('GROQ_AGENT_TIMEOUT', 'The coding agent took too long to respond. Try again.', { status: 504 }), 'GitHub Pusher Agent');
-      }
-      return sendError(res, e, 'GitHub Pusher Agent');
-    }
-    console.error(`GitHub Pusher Agent stream failed for user ${user.id}: ${deadline.aborted ? 'request timed out' : e.message}`);
-    res.write(`event: error\ndata: ${JSON.stringify({ error: deadline.aborted ? 'The coding agent timed out.' : 'The coding agent stream was interrupted.' })}\n\n`);
-    res.end();
+    const error = deadline.aborted ? new AppError('GROQ_AGENT_TIMEOUT', 'The coding agent timed out. Try again with a smaller task.', { status: 504 }) : e;
+    console.error(`GitHub Pusher Agent failed for user ${user.id}: ${error.message}`);
+    sendAgentEvent('response.failed', { error: { code: error.code || 'GROQ_AGENT_FAILED', message: error.message || 'The coding agent failed.' } });
+    if (!res.destroyed && !res.writableEnded) res.end();
+  } finally {
+    clearInterval(heartbeat);
   }
 });
 app.post('/api/github/clone', ensureRequestProtection, requireUser, cloneLimit, heavyJob, runJob(async (req, res) => {

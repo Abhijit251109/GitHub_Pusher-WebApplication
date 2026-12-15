@@ -12,8 +12,7 @@ test('Groq request is scoped to the selected repository and branch', () => {
   });
 
   assert.equal(request.model, 'qwen/qwen3.8-27b');
-  assert.equal(request.stream, true);
-  assert.equal(request.reasoning.effort, 'high');
+  assert.equal(request.writeAuthorized, false);
   assert.match(request.instructions, /only authorized repository is owner\/repo/i);
   assert.match(request.instructions, /only authorized branch is feature\/fix-push/i);
   assert.match(request.instructions, /main coordinator/i);
@@ -29,10 +28,8 @@ test('Groq request is scoped to the selected repository and branch', () => {
   assert.match(request.instructions, /NOT AUTHORIZED — READ-ONLY/);
   assert.match(request.instructions, /do not edit, commit, or push/i);
 
-  const mcpTool = request.tools.find(tool => tool.type === 'mcp');
-  assert.equal(mcpTool.server_url, 'https://api.githubcopilot.com/mcp/');
-  assert.equal(mcpTool.headers.Authorization, 'Bearer github-user-token');
-  assert.equal(mcpTool.require_approval, 'never');
+  assert.equal(request.tools.every(tool => tool.type === 'function'), true);
+  assert.deepEqual(request.tools.map(tool => tool.function.name), ['list_repository_files', 'read_repository_file']);
   assert.equal(Object.hasOwn(request, 'multi_agent'), false);
 });
 
@@ -70,4 +67,5 @@ test('GitHub write operations require explicit task-level authorization', () => 
     task: 'Please make the requested fix, run tests, and commit and push the changes.'
   });
   assert.match(authorized.instructions, /EXPLICITLY AUTHORIZED by the task/);
+  assert.deepEqual(authorized.tools.map(tool => tool.function.name), ['list_repository_files', 'read_repository_file', 'commit_repository_changes']);
 });

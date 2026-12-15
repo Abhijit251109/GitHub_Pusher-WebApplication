@@ -286,7 +286,7 @@ input {
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px;
-  margin: 4px 2px 25px;
+  margin: 4px 2px 20px;
 }
 
 .workspace-heading h1,
@@ -347,6 +347,10 @@ input {
   display: flex;
   align-items: center;
   gap: 9px;
+}
+
+.toolbar-left {
+  flex-wrap: wrap;
 }
 
 .toolbar-right {
@@ -597,6 +601,12 @@ select:focus {
   transition: transform var(--transition-spring), border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
   position: relative;
   overflow: hidden;
+}
+
+.project-row:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 75%, white);
+  outline-offset: 3px;
+  z-index: 1;
 }
 
 .project-row::before {
@@ -1408,19 +1418,19 @@ label {
   }
 }
 
-/* Page load animation */
+/* Keep the first screen responsive while preserving a light entrance effect. */
 .container > * {
-  animation: fadeUp .5s cubic-bezier(.4, 0, .2, 1) both;
+  animation: fadeUp .24s cubic-bezier(.4, 0, .2, 1) both;
 }
 
-.container > *:nth-child(1) { animation-delay: .05s; }
-.container > *:nth-child(2) { animation-delay: .1s; }
-.container > *:nth-child(3) { animation-delay: .15s; }
-.container > *:nth-child(4) { animation-delay: .2s; }
-.container > *:nth-child(5) { animation-delay: .25s; }
-.container > *:nth-child(6) { animation-delay: .3s; }
-.container > *:nth-child(7) { animation-delay: .35s; }
-.container > *:nth-child(8) { animation-delay: .4s; }
+.container > *:nth-child(1) { animation-delay: .02s; }
+.container > *:nth-child(2) { animation-delay: .04s; }
+.container > *:nth-child(3) { animation-delay: .06s; }
+.container > *:nth-child(4) { animation-delay: .08s; }
+.container > *:nth-child(5) { animation-delay: .1s; }
+.container > *:nth-child(6) { animation-delay: .12s; }
+.container > *:nth-child(7) { animation-delay: .14s; }
+.container > *:nth-child(8) { animation-delay: .16s; }
 
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(20px) scale(.97); }
