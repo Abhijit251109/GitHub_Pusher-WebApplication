@@ -30,7 +30,7 @@ test('Groq request is scoped to the selected repository and branch', () => {
   assert.match(request.instructions, /do not edit, commit, or push/i);
 
   const mcpTool = request.tools.find(tool => tool.type === 'mcp');
-  assert.equal(mcpTool.server_url, 'https://mcp.github.com/v1');
+  assert.equal(mcpTool.server_url, 'https://api.githubcopilot.com/mcp/');
   assert.equal(mcpTool.headers.Authorization, 'Bearer github-user-token');
   assert.equal(mcpTool.require_approval, 'never');
   assert.equal(Object.hasOwn(request, 'multi_agent'), false);

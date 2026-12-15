@@ -70,6 +70,8 @@ services:
         sync: false
       - key: GROQ_AGENT_MODEL
         value: qwen/qwen3.8-27b
+      - key: GROQ_GITHUB_MCP_URL
+        value: https://api.githubcopilot.com/mcp/
       - key: GROQ_AGENT_TIMEOUT_MS
         value: "900000"
       - key: RATE_LIMIT_AGENT_PER_15_MIN
