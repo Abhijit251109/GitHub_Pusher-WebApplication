@@ -264,9 +264,43 @@
     <form method="dialog" id="agentForm">
       <h2>GitHub Pusher Agent</h2>
       <p class="muted" id="agentRepository"></p>
-      <p class="warning">The agent works on the linked GitHub repository, not unsynced workspace edits. The app sends your task to Groq and uses GitHub’s API from the backend to inspect files and apply approved changes. It can commit and push to the selected branch. The coordinating agent follows up to four specialist workflow roles and reviews work before remote changes and the final report. Never include secrets in your request.</p>
+      <p class="warning">The agent works on the linked GitHub repository and selected branch, not unsynced workspace edits. Permissions apply only to this run. Never include secrets in your request.</p>
+      <section class="agent-permissions" aria-labelledby="agentPermissionsHeading">
+        <div class="agent-permissions-head">
+          <div>
+            <h3 id="agentPermissionsHeading">Agent permissions</h3>
+            <p class="muted">Choose a preset, then customize individual capabilities.</p>
+          </div>
+          <label for="agentPreset">Preset
+            <select id="agentPreset">
+              <option value="read_only">Read Only</option>
+              <option value="assisted">Assisted</option>
+              <option value="write_access">Write Access</option>
+              <option value="full_access">Full Access</option>
+              <option value="custom">Custom</option>
+            </select>
+          </label>
+        </div>
+        <p id="agentPresetHelp" class="agent-permission-help" aria-live="polite">Inspect and analyse the selected repository. No files or branches are changed.</p>
+        <details id="agentAdvancedPermissions" open>
+          <summary>Customize individual permissions</summary>
+          <div class="agent-permission-grid">
+            <label><input type="checkbox" id="agentPermList"> List repository files</label>
+            <label><input type="checkbox" id="agentPermRead"> Read file contents</label>
+            <label><input type="checkbox" id="agentPermEdit"> Edit existing files</label>
+            <label><input type="checkbox" id="agentPermCreate"> Create new files</label>
+            <label><input type="checkbox" id="agentPermDelete"> Delete files</label>
+            <label><input type="checkbox" id="agentPermChecks"> Run GitHub Actions checks</label>
+            <label><input type="checkbox" id="agentPermBranches"> Create branches</label>
+            <label><input type="checkbox" id="agentPermCommit"> Commit changes</label>
+            <label><input type="checkbox" id="agentPermPush"> Push changes to GitHub</label>
+          </div>
+        </details>
+        <p class="agent-permission-note">Safety rule: commit and push are separate switches, but both must be enabled for a remote file update. When both are not enabled, any file changes are returned as a validated proposal only. Checks can be dispatched only to workflows that support <code>workflow_dispatch</code>.</p>
+        <p id="agentPermissionSummary" class="muted" aria-live="polite"></p>
+      </section>
       <label for="agentTask">Task for the agent</label>
-      <textarea id="agentTask" rows="5" maxlength="4000" required placeholder="Describe the change or issue to work on…">Review the repository for push-related issues, make a focused fix, run the available checks, then commit and push only if the checks pass.</textarea>
+      <textarea id="agentTask" rows="5" maxlength="4000" required placeholder="Describe the change or issue to work on…">Review the repository for push-related issues, explain any problems, and propose focused improvements.</textarea>
       <pre id="agentOutput" class="agent-output" role="status" aria-live="polite" hidden></pre>
       <div class="dialog-actions">
         <button id="cancelAgent" class="ghost" type="button">Cancel</button>
