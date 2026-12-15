@@ -15,12 +15,10 @@ test('Groq request is scoped to the selected repository and branch', () => {
   assert.equal(request.model, 'qwen/qwen3.8-27b');
   assert.equal(request.writeAuthorized, false);
   assert.match(request.instructions, /only authorized repository is owner\/repo/i);
-  assert.match(request.instructions, /only authorized branch is feature\/fix-push/i);
+  assert.match(request.instructions, /only initially authorized branch is feature\/fix-push/i);
   assert.match(request.instructions, /main coordinator/i);
-  assert.match(request.instructions, /Use the available repository tools directly/i);
-  assert.doesNotMatch(request.instructions, /Work through up to four bounded specialist roles/i);
-  assert.match(request.instructions, /Before every fetch, pull, or push, recheck/i);
-  assert.match(request.instructions, /Before the final response, independently review/i);
+  assert.match(request.instructions, /user explicitly selected these permissions/i);
+  assert.match(request.instructions, /Before every remote write, recheck/i);
   assert.match(request.instructions, /Never access another repository.*force-push/is);
   assert.match(request.input, /Target repository: owner\/repo/);
   assert.match(request.input, /Target branch: feature\/fix-push/);
@@ -31,7 +29,6 @@ test('Groq request is scoped to the selected repository and branch', () => {
   assert.deepEqual(request.tools.map(tool => tool.function.name), ['list_repository_files', 'read_repository_file']);
   assert.equal(Object.hasOwn(request, 'multi_agent'), false);
 });
-
 test('private repository consent survives normal re-login and explicit grant enables it', () => {
   assert.equal(preservePrivateRepositoryConsent(false, true), true);
   assert.equal(preservePrivateRepositoryConsent(true, false), true);
@@ -75,21 +72,100 @@ test('Groq request rejects invalid repository, task, and GitHub credentials', ()
   }
 });
 
-test('GitHub write operations require explicit task-level authorization', () => {
+test('permission presets expose only the capabilities selected for this run', () => {
   const base = {
-    model: 'qwen/qwen3.8-27b', githubToken: 'github-user-token',
-    repoFullName: 'owner/repo', branch: 'main'
+    model: 'qwen/qwen3.8-27b',
+    githubToken: 'github-user-token',
+    repoFullName: 'owner/repo',
+    branch: 'main',
+    task: 'Review the repository and suggest improvements.'
   };
-  const readOnly = buildGitHubPusherRequest({
-    ...base,
-    task: 'Inspect this repository and report its current branch and project structure. Do not modify or push anything.'
-  });
-  assert.match(readOnly.instructions, /NOT AUTHORIZED — READ-ONLY/);
 
-  const authorized = buildGitHubPusherRequest({
+  const readOnly = buildGitHubPusherRequest({ ...base, permissions: { preset: 'read_only' } });
+  assert.deepEqual(readOnly.tools.map(tool => tool.function.name), ['list_repository_files', 'read_repository_file']);
+  assert.equal(readOnly.canCommitAndPush, false);
+
+  const assisted = buildGitHubPusherRequest({ ...base, permissions: { preset: 'assisted' } });
+  assert.deepEqual(assisted.tools.map(tool => tool.function.name), [
+    'list_repository_files', 'read_repository_file', 'propose_repository_changes'
+  ]);
+  assert.equal(assisted.permissions.delete_files, false);
+  assert.equal(assisted.canCommitAndPush, false);
+  assert.match(assisted.instructions, /Proposal.*do not change GitHub/i);
+
+  const write = buildGitHubPusherRequest({ ...base, permissions: { preset: 'write_access' } });
+  assert.ok(write.tools.some(tool => tool.function.name === 'commit_repository_changes'));
+  assert.equal(write.canCommitAndPush, true);
+  assert.equal(write.permissions.run_checks, false);
+
+  const full = buildGitHubPusherRequest({ ...base, permissions: { preset: 'full_access' } });
+  assert.deepEqual(full.tools.map(tool => tool.function.name), [
+    'list_repository_files', 'read_repository_file', 'propose_repository_changes',
+    'commit_repository_changes', 'create_repository_branch', 'run_repository_checks'
+  ]);
+  assert.equal(full.permissions.run_checks, true);
+  assert.equal(full.permissions.create_branches, true);
+});
+
+test('individual permission switches override presets and commit plus push are both required', () => {
+  const base = {
+    model: 'qwen/qwen3.8-27b',
+    githubToken: 'github-user-token',
+    repoFullName: 'owner/repo',
+    branch: 'main',
+    task: 'Fix the selected issue.'
+  };
+  const custom = buildGitHubPusherRequest({
     ...base,
-    task: 'Please make the requested fix, run tests, and commit and push the changes.'
+    permissions: {
+      preset: 'full_access',
+      delete_files: false,
+      commit_changes: true,
+      push_changes: false
+    }
   });
-  assert.match(authorized.instructions, /EXPLICITLY AUTHORIZED by the task/);
-  assert.deepEqual(authorized.tools.map(tool => tool.function.name), ['list_repository_files', 'read_repository_file', 'commit_repository_changes']);
+  assert.equal(custom.permissions.delete_files, false);
+  assert.equal(custom.canCommitAndPush, false);
+  assert.ok(custom.tools.some(tool => tool.function.name === 'propose_repository_changes'));
+  assert.ok(!custom.tools.some(tool => tool.function.name === 'commit_repository_changes'));
+});
+
+test('task-level prohibition still disables file writing even with a write preset', () => {
+  const request = buildGitHubPusherRequest({
+    model: 'qwen/qwen3.8-27b',
+    githubToken: 'github-user-token',
+    repoFullName: 'owner/repo',
+    branch: 'main',
+    task: 'Inspect the repository. Do not modify, commit, or push anything.',
+    permissions: { preset: 'full_access' }
+  });
+  assert.equal(request.canCommitAndPush, false);
+  assert.equal(request.permissions.edit_files, false);
+  assert.equal(request.permissions.commit_changes, false);
+  assert.deepEqual(request.tools.map(tool => tool.function.name), [
+    'list_repository_files', 'read_repository_file', 'create_repository_branch', 'run_repository_checks'
+  ]);
+});
+
+test('agent tools reject operations disabled by individual permissions', async () => {
+  const github = async () => { throw new Error('GitHub should not be called for a denied operation.'); };
+  const denied = [
+    ['propose_repository_changes', { preset: 'read_only' }],
+    ['commit_repository_changes', { preset: 'assisted' }],
+    ['create_repository_branch', { preset: 'read_only' }],
+    ['run_repository_checks', { preset: 'write_access' }]
+  ];
+  for (const [name, permissions] of denied) {
+    await assert.rejects(
+      executeGitHubPusherTool({
+        name,
+        args: {},
+        repoFullName: 'owner/repo',
+        branch: 'main',
+        permissions,
+        github
+      }),
+      { code: 'GITHUB_AGENT_PERMISSION_DENIED' }
+    );
+  }
 });

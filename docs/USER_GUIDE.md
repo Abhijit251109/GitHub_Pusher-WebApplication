@@ -30,7 +30,9 @@ Choose **Connect GitHub** and complete GitHub authorization. No personal access 
 
 ## Coding Agent
 
-When enabled for the app owner, **Coding Agent** works on the selected project's linked GitHub repository and branch; it does not include unsynced workspace edits. The Groq-powered coordinator follows up to four specialist workflow roles for GitHub synchronization, code changes, debugging/checks, and independent analysis. It rechecks the repository, branch, changes, and safety before each fetch, pull, or push, then reviews the complete result before reporting. These roles are handled by one coordinating agent. Use **Fetch Changes** afterward to sync any pushed commit into the app workspace.
+**Coding Agent** works on the selected project's linked GitHub repository and branch; it does not include unsynced workspace edits. Choose one of four presets: **Read Only** (inspect only), **Assisted** (prepare validated change proposals without modifying GitHub), **Write Access** (edit/create/delete files and commit/push), or **Full Access** (all available capabilities). Open **Customize individual permissions** to independently control listing files, reading file contents, editing existing files, creating files, deleting files, dispatching GitHub Actions workflows, creating branches, committing, and pushing. The individual switches override the preset. Permission preferences are saved in the current browser and are sent with each run.
+
+The backend enforces these permissions for each tool call. Commit and push are separate switches, but both must be enabled for the current file-update operation. A task that explicitly says not to modify, commit, or push is respected even when the matching switch is enabled. **Run GitHub Actions checks** can dispatch only active workflows that support `workflow_dispatch`; dispatching a workflow does not mean it has passed. Creating a branch does not switch the selected project branch. Use **Fetch Changes** afterward to sync any pushed commit into the app workspace.
 
 ## Push
 

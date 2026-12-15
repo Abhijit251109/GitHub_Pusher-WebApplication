@@ -1458,3 +1458,101 @@ label {
   .theme-control select { width: auto; min-width: 132px; height: auto; padding: 9px 30px 9px 11px; color: var(--text); }
   .brand { font-size: 16px; }
 }
+
+
+/* Per-run coding-agent permission manager */
+#agentDialog {
+  max-height: min(92vh, 960px);
+  overflow-y: auto;
+}
+.agent-permissions {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+}
+.agent-permissions-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.agent-permissions-head h3 {
+  margin: 0 0 5px;
+  color: var(--text);
+  font-size: 15px;
+}
+.agent-permissions-head p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.agent-permissions-head > label {
+  min-width: 145px;
+}
+#agentPreset {
+  width: 100%;
+  min-height: 38px;
+}
+.agent-permission-help {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#agentAdvancedPermissions {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#agentAdvancedPermissions summary {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+.agent-permission-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px 16px;
+  margin-top: 14px;
+}
+.agent-permission-grid label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.agent-permission-grid input[type="checkbox"] {
+  width: 17px;
+  min-width: 17px;
+  height: 17px;
+  min-height: 17px;
+  margin: 0;
+  accent-color: var(--accent-strong);
+}
+.agent-permission-note {
+  margin: 13px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.agent-permission-note code {
+  color: var(--accent);
+}
+#agentPermissionSummary {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+@media (max-width: 560px) {
+  #agentDialog form { padding: 18px; }
+  .agent-permissions-head { align-items: stretch; flex-direction: column; }
+  .agent-permissions-head > label { width: 100%; }
+  .agent-permission-grid { grid-template-columns: minmax(0, 1fr); }
+}

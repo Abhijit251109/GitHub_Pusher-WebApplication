@@ -1418,7 +1418,8 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
       githubToken,
       repoFullName,
       branch,
-      task
+      task,
+      permissions: req.body?.permissions
     });
   } catch (e) {
     return sendError(res, e, 'GitHub Pusher Agent request');
@@ -1498,8 +1499,11 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
           const args = JSON.parse(call?.function?.arguments || '{}');
           if (name === 'list_repository_files') sendAgentText('Listing files…\n');
           else if (name === 'read_repository_file') sendAgentText('Reading repository files…\n');
-          else if (name === 'commit_repository_changes') sendAgentText('Reviewing and pushing the authorized changes…\n');
-          result = await executeGitHubPusherTool({ name, args, repoFullName, branch, writeAuthorized: session.writeAuthorized, github });
+          else if (name === 'propose_repository_changes') sendAgentText('Preparing a non-destructive change proposal…\n');
+          else if (name === 'commit_repository_changes') sendAgentText('Reviewing and committing the permitted changes…\n');
+          else if (name === 'create_repository_branch') sendAgentText('Creating the requested branch…\n');
+          else if (name === 'run_repository_checks') sendAgentText('Dispatching the selected GitHub Actions workflow…\n');
+          result = await executeGitHubPusherTool({ name, args, repoFullName, branch, permissions: session.permissions, github });
         } catch (error) {
           result = { error: error instanceof AppError ? error.message : 'The GitHub tool request failed.' };
         }

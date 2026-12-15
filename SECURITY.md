@@ -35,6 +35,10 @@ Project working trees and snapshots are stored in a private Supabase Storage buc
 
 Every project lookup is checked against the authenticated numeric GitHub user ID. The optional allowlist can prevent any account other than the configured GitHub IDs from signing in.
 
+## Coding agent permissions
+
+The coding agent receives an explicit per-run permission object from the authenticated user interface. The backend builds its tool list from those settings and rechecks each operation server-side. File creation, editing, deletion, branch creation, GitHub Actions workflow dispatch, and commit/push are independently gated. The commit/push tool is unavailable unless both commit and push permissions are enabled and at least one file-authoring permission is enabled. Assisted proposals are validated against the selected branch tree and do not write to GitHub. The agent remains scoped to the authenticated user's selected repository and branch; force-push and history rewriting are not exposed.
+
 ## Backups
 
 Free-tier Supabase does not include automatic database backups. Keep independent exports of important projects and consider reducing snapshot retention for storage efficiency.
