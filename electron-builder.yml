@@ -9,6 +9,7 @@ mac:
       schemes:
         - com.githubprojectpusher.app
 win:
+  icon: public/icons/icon.ico
   target:
     - msi
     - nsis
