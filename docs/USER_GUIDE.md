@@ -32,11 +32,11 @@ Choose **Connect GitHub** and complete GitHub authorization. No personal access 
 
 **Coding Agent** works on the selected project's linked GitHub repository and branch; it does not include unsynced workspace edits. Choose one of four presets: **Read Only** (inspect only), **Assisted** (prepare validated change proposals without modifying GitHub; review the proposal, then choose Write Access when ready to apply it), **Write Access** (edit/create/delete files and commit/push), or **Full Access** (all available capabilities). Open **Customize individual permissions** to independently control listing files, reading file contents, editing existing files, creating files, deleting files, dispatching GitHub Actions workflows, creating branches, committing, and pushing. The individual switches override the preset. Permission preferences are saved in the current browser and are sent with each run.
 
-The backend enforces these permissions for each tool call. Commit and push are separate switches, but both must be enabled for the current file-update operation. A task that explicitly says not to modify, commit, or push is respected even when the matching switch is enabled. **Run GitHub Actions checks** can dispatch only active workflows that support `workflow_dispatch`; dispatching a workflow does not mean it has passed. Creating a branch does not switch the selected project branch. Use **Fetch Changes** afterward to sync any pushed commit into the app workspace.
+The backend enforces these permissions for each tool call. Commit and push are separate switches, but both must be enabled for the current file-update operation. Direct pushes to `main` are denied with a permission error. A task that explicitly says not to modify, commit, or push is respected even when the matching switch is enabled. **Run GitHub Actions checks** can dispatch only active workflows that support `workflow_dispatch`; dispatching a workflow does not mean it has passed. Creating a branch does not switch the selected project branch. Use **Fetch Changes** afterward to sync any pushed commit into the app workspace.
 
 ## Push
 
-Select a project, choose **Push Selected**, then choose a repository and branch and press **Push**. The connected repository is selected by default. If no repository is selected, create a new repository from the push dialog.
+Select a project, choose **Push Selected**, then choose a repository and target branch and press **Push**. The connected repository is selected by default. If no repository is selected, create a new repository from the push dialog. Each push with changes creates a unique source branch and opens a pull request into the selected target branch; unchanged projects do not create an empty branch or pull request. Direct pushes to `main` are denied, but selecting `main` as the pull request target is allowed.
 
 If the project has no `.git` directory, the server initializes it automatically before the first push.
 
@@ -46,13 +46,13 @@ Push safety rules:
 
 - A project is only added once its files are verifiably saved to cloud storage. If saving fails, Add Project shows an error instead of creating an empty project.
 - Before anything is sent to GitHub, the stored copy is restored and checked file-by-file against the list recorded when it was saved. If anything is missing, the push fails and no repository is created.
-- Pushes never force-overwrite GitHub. Your commit is built on top of the branch's current history. If someone else pushes while yours is running, the push stops and asks you to try again.
+- Pushes never force-overwrite GitHub. Your new source branch is built on top of the selected target branch's current history. If someone else pushes while yours is running, the push stops and asks you to try again.
 - Files changed on GitHub that you did not change are kept. If the same file changed in both places, the push stops and lists the files. You then choose to overwrite them with your versions or cancel.
 - A push only reports success after GitHub shows the new commit with the expected number of files. If nothing changed, it says so instead of making an empty commit.
-- Before a new repository is created, the app proves git can use your GitHub login and stages your files locally, so problems found on the server never leave a repository behind.
+- Before a new repository is created, the app proves git can use your GitHub login and stages your files locally. New repositories are initialized with a default branch so the first push can open a pull request.
 - If a push into a repository it just created still fails, what happens depends on whether the server operator enabled the `delete_repo` permission (off by default):
-  - Without it, the repository stays. The error names it and links to it, and it is linked to the project, so pushing again fills that same repository instead of creating another. Delete it on GitHub if you don't want it.
-  - With it, the app deletes the repository, but only after confirming on GitHub that nothing landed in it.
+  - Without it, the repository stays. The error names it and links to it, and it is linked to the project so a retry reuses it instead of creating another. Delete it on GitHub if you don't want it.
+  - With it, the app deletes the repository only after confirming on GitHub that it has no branches.
   - If the push was cut off by a timeout, nothing is deleted; the error links to the repository so you can check it.
 
 ## Automatic pull

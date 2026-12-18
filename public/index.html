@@ -264,7 +264,7 @@
     <form method="dialog" id="agentForm">
       <h2>GitHub Pusher Agent</h2>
       <p class="muted" id="agentRepository"></p>
-      <p class="warning">The agent works on the linked GitHub repository and selected branch, not unsynced workspace edits. Permissions apply only to this run. Never include secrets in your request.</p>
+      <p class="warning">The agent works on the linked GitHub repository and selected branch, not unsynced workspace edits. Permissions apply only to this run. Direct pushes to main are denied. Never include secrets in your request.</p>
       <section class="agent-permissions" aria-labelledby="agentPermissionsHeading">
         <div class="agent-permissions-head">
           <div>
@@ -314,6 +314,7 @@
     <form method="dialog" id="pushForm">
       <h2>Push Project</h2>
       <div class="muted" id="pushProjectName"></div>
+      <p class="warning">Each push with changes creates a new branch and pull request. Choose the target branch below. Direct pushes to main are denied, but main may be selected as the pull request target.</p>
       <label>
         GitHub repository
         <select id="repoSelect">
@@ -332,11 +333,11 @@
         </select>
       </label>
       <label>
-        Branch
-        <select id="branchSelect" aria-label="Branch to push"></select>
+        Target branch
+        <select id="branchSelect" aria-label="Pull request target branch"></select>
       </label>
       <label id="branchNewRow" hidden>
-        New branch name
+        New target branch name
         <input id="branchNew" maxlength="200" placeholder="feature/my-change" />
       </label>
       <label>
@@ -347,7 +348,7 @@
       <div class="warning">Files from GitHub are preserved. If the same file changed in both places, you will be asked before replacing the GitHub version.</div>
       <div class="dialog-actions">
         <button id="cancelPush" class="ghost" type="button">Cancel</button>
-        <button id="confirmPush" class="primary" type="submit">Push</button>
+        <button id="confirmPush" class="primary" type="submit">Push &amp; Create PR</button>
       </div>
     </form>
   </dialog>
