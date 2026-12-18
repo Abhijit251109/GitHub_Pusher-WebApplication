@@ -132,6 +132,40 @@ test('first push to a new repository lands every file and is verified', async ()
   assert.equal((await gitIn(remote)(['rev-parse', 'main'])).stdout.trim(), result.commit);
 });
 
+test('a PR push branch is built from the selected target without changing it', async () => {
+  const remote = await bareRepo();
+  const baseCommit = await commitToRemote(remote, { 'README.md': '# repo' });
+  const dir = await tmp('pr-branch');
+  await write(dir, { 'README.md': '# repo', 'app.js': 'feature();' });
+  await prepareGit(dir, remote);
+
+  const result = await commitAndPush({
+    git: gitIn(dir), dir, branch: 'github-pusher/test-branch', baseBranch: 'main',
+    defaultBranch: 'main', knownCommit: baseCommit, message: 'feature'
+  });
+
+  assert.equal(result.outcome, 'pushed');
+  assert.equal(result.baseCommit, baseCommit);
+  assert.equal((await gitIn(remote)(['rev-parse', 'main'])).stdout.trim(), baseCommit);
+  assert.deepEqual(await remoteFiles(remote, 'github-pusher/test-branch'), ['README.md', 'app.js']);
+});
+
+test('unchanged files do not create an empty PR branch', async () => {
+  const remote = await bareRepo();
+  const baseCommit = await commitToRemote(remote, { 'README.md': '# repo' });
+  const dir = await tmp('pr-no-changes');
+  await write(dir, { 'README.md': '# repo' });
+  await prepareGit(dir, remote);
+
+  const result = await commitAndPush({
+    git: gitIn(dir), dir, branch: 'github-pusher/no-changes', baseBranch: 'main',
+    defaultBranch: 'main', knownCommit: baseCommit, message: 'no changes'
+  });
+
+  assert.equal(result.outcome, 'no-changes');
+  await assert.rejects(gitIn(remote)(['show-ref', '--verify', 'refs/heads/github-pusher/no-changes']));
+});
+
 test('pushing into a repository with a README keeps it and never rewrites history', async () => {
   const remote = await bareRepo();
   const readmeCommit = await commitToRemote(remote, { 'README.md': '# repo' });
@@ -243,7 +277,7 @@ test('without delete_repo a failed first push keeps the created repository, anno
     async resolveRepo() { calls.resolveRepo++; return { repo: { id: 7, clone_url: remote, full_name: 'me/repo', html_url: 'https://github.test/me/repo', default_branch: 'main' }, created: true, canCleanup: false }; }
   } });
   await assert.rejects(push({ id: 'p' }, { deps }), e => e.code === 'PUSH_FAILED'
-    && /still empty/.test(e.details.cleanup) && /https:\/\/github\.test\/me\/repo/.test(e.details.cleanup)
+    && /remains linked/.test(e.details.cleanup) && /https:\/\/github\.test\/me\/repo/.test(e.details.cleanup)
     && e.details.createdRepo.full_name === 'me/repo' && e.details.createdRepo.id === 7);
   assert.equal(calls.deleteRepo, 0, 'no delete is attempted without the scope');
 });

@@ -1505,6 +1505,7 @@ app.post('/api/agents/github-pusher', ensureRequestProtection, requireUser, agen
           else if (name === 'run_repository_checks') sendAgentText('Dispatching the selected GitHub Actions workflow…\n');
           result = await executeGitHubPusherTool({ name, args, repoFullName, branch, permissions: session.permissions, github });
         } catch (error) {
+          if (error?.code === 'MAIN_BRANCH_PUSH_DENIED') sendAgentText(`${error.message}\n`);
           result = { error: error instanceof AppError ? error.message : 'The GitHub tool request failed.' };
         }
         return { call, result };
@@ -1787,6 +1788,7 @@ app.post('/api/github/push', ensureRequestProtection, requireUser, pushLimit, he
     const token = await userToken(a.user);
     if (!token) throw new PushError('GITHUB_NOT_CONNECTED', 'Connect GitHub before pushing.', { status: 401 });
     const github = (url, options = {}) => githubFetch(url, { ...options, headers: { ...githubHeaders(token), ...(options.headers || {}) } });
+    const pushBranch = `github-pusher/${new Date().toISOString().replace(/[-:.TZ]/g, '')}-${crypto.randomUUID().slice(0, 8)}`;
     const cancellation = new AbortController();
     res.on('close', () => { if (!res.writableEnded) cancellation.abort(); });
     if (res.destroyed) cancellation.abort();
@@ -1797,7 +1799,8 @@ app.post('/api/github/push', ensureRequestProtection, requireUser, pushLimit, he
       if (!project || String(project.userId) !== String(a.user.id)) throw new AppError('PROJECT_NOT_FOUND', 'Project not found.', { status: 404 });
       result = await performPush({
         project,
-        branch,
+        branch: pushBranch,
+        baseBranch: branch,
         keepLocalOnConflict: conflictResolution === 'keep-local',
         message: commitMessage ?? `Sync from ${APP_NAME} ${nowIso()}`,
         deps: {
@@ -1815,9 +1818,43 @@ app.post('/api/github/push', ensureRequestProtection, requireUser, pushLimit, he
             } catch (e) {
               if (e.status !== 404) throw e;
             }
-            const repo = await github('https://api.github.com/user/repos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, private: visibility !== 'public', auto_init: false }) });
+            const repo = await github('https://api.github.com/user/repos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, private: visibility !== 'public', auto_init: true }) });
             // Without delete_repo a failed first push leaves this repository in place, linked to the project.
             return { repo, created: true, canCleanup: tokenCanDeleteRepos(scopes) !== false };
+          },
+          async ensureBaseBranch(repo, targetBranch) {
+            const apiBase = `https://api.github.com/repos/${repoPath(repo.full_name)}`;
+            const branchUrl = `${apiBase}/branches/${encodeURIComponent(targetBranch)}`;
+            try {
+              const existing = await github(branchUrl);
+              if (!/^[0-9a-f]{40,64}$/i.test(existing?.commit?.sha || '')) {
+                throw new AppError('GITHUB_INVALID_RESPONSE', 'GitHub did not return the selected branch head.', { status: 502 });
+              }
+              return;
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
+            const defaultBranch = parseBranch(repo.default_branch || 'main');
+            if (defaultBranch === targetBranch) {
+              throw new AppError('GITHUB_NO_BASE_BRANCH', 'The selected target branch does not exist and the repository has no default branch to start it from.', { status: 409 });
+            }
+            const defaultRef = await github(`${apiBase}/branches/${encodeURIComponent(defaultBranch)}`);
+            const defaultSha = defaultRef?.commit?.sha;
+            if (typeof defaultSha !== 'string' || !/^[0-9a-f]{40,64}$/i.test(defaultSha)) {
+              throw new AppError('GITHUB_INVALID_RESPONSE', 'GitHub did not return the repository default branch head.', { status: 502 });
+            }
+            try {
+              await github(`${apiBase}/git/refs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: defaultSha })
+              });
+            } catch (e) {
+              if (e.status !== 422) throw e;
+              // A concurrent push may have created the requested target branch first.
+              const racedBranch = await github(branchUrl);
+              if (!/^[0-9a-f]{40,64}$/i.test(racedBranch?.commit?.sha || '')) throw e;
+            }
           },
           // Deletes only a repository that still has no branches, i.e. nothing ever landed in it.
           async deleteRepo(repo) {
@@ -1842,7 +1879,7 @@ app.post('/api/github/push', ensureRequestProtection, requireUser, pushLimit, he
             const warnings = [];
             const updated = {
               ...project, repoId: repo.id, repoFullName: repo.full_name, repoUrl: repo.html_url, remoteUrl: repo.clone_url, branch,
-              lastPushedAt: nowIso(), lastPushedCommit: outcome.commit, syncState: 'synced', lastLocalChangeAt: nowIso()
+              lastPushedAt: nowIso(), lastPushedCommit: outcome.baseCommit || outcome.commit, syncState: 'synced', lastLocalChangeAt: nowIso()
             };
             await snapshotProject(updated, dir, 'after-push').catch(e => { console.error(`Push ${project.id}: after-push snapshot: ${e.message}`); warnings.push(SAFE_WARNING.afterSnapshot); });
             try {
@@ -1853,7 +1890,7 @@ app.post('/api/github/push', ensureRequestProtection, requireUser, pushLimit, he
               console.error(`Push ${project.id}: cloud copy: ${e.message}`);
               warnings.push(SAFE_WARNING.cloudCopy);
             }
-            const summary = outcome.outcome === 'no-changes' ? 'Already up to date: GitHub has the same files.' : `Pushed ${outcome.fileCount} files (commit ${outcome.commit.slice(0, 7)}).`;
+            const summary = outcome.outcome === 'no-changes' ? 'Already up to date: GitHub has the same files.' : `Pushed ${outcome.fileCount} files to ${outcome.branch} (commit ${outcome.commit.slice(0, 7)}).`;
             const specialNote = outcome.special.length ? `${outcome.special.length} symbolic link(s) or submodule(s) on GitHub are not copied into this project and were left unchanged.` : '';
             updated.syncMessage = [summary, specialNote, ...earlierWarnings, ...warnings].filter(Boolean).join(' ');
             if (earlierWarnings.length || warnings.length) updated.syncState = 'warning';
@@ -1869,11 +1906,43 @@ app.post('/api/github/push', ensureRequestProtection, requireUser, pushLimit, he
         }
       });
     });
+    let pullRequest = null;
+    let pullRequestError = null;
+    if (result.outcome === 'pushed') {
+      try {
+        pullRequest = await github(`https://api.github.com/repos/${repoPath(result.repo.full_name)}/pulls`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: (commitMessage || `Sync from ${APP_NAME}`).replace(/[\r\n]+/g, ' ').trim().slice(0, 250),
+            head: `${result.repo.full_name.split('/')[0]}:${result.branch}`,
+            base: branch,
+            body: `Changes from GitHub Pusher are ready for review.\n\nSource branch: \`${result.branch}\`\nTarget branch: \`${branch}\``
+          })
+        });
+        if (typeof pullRequest?.html_url !== 'string' || !/^https:\/\/github\.com\//.test(pullRequest.html_url)) {
+          throw new AppError('GITHUB_INVALID_RESPONSE', 'GitHub did not return the pull request URL.', { status: 502 });
+        }
+      } catch (e) {
+        pullRequestError = e instanceof AppError
+          ? e.message
+          : 'GitHub accepted the push, but the pull request could not be created.';
+        console.error(`Push ${projectId}: branch ${result.branch} was pushed, but pull request creation failed: ${e.message}`);
+        const warning = `Branch ${result.branch} was pushed, but its pull request could not be created: ${pullRequestError}`;
+        project.syncState = 'warning';
+        project.syncMessage = [project.syncMessage, warning].filter(Boolean).join(' ');
+        await dbUpsertProject(project).catch(err => console.error(`Push ${projectId}: could not save pull request warning: ${err.message}`));
+      }
+    }
     broadcast(a.user.id, { type: 'project-updated', projectId: project.id, reason: 'push' });
     res.json({
       ok: true,
       outcome: result.outcome,
       commit: result.commit,
+      branch: result.branch,
+      baseBranch: branch,
+      pullRequest: pullRequest ? { number: pullRequest.number, html_url: pullRequest.html_url, title: pullRequest.title } : null,
+      pullRequestError,
       created: result.created,
       restoredFromGitHub: result.restored.length,
       overwritten: result.overwritten,

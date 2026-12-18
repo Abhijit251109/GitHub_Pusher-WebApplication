@@ -20,6 +20,7 @@ test('Groq request is scoped to the selected repository and branch', () => {
   assert.match(request.instructions, /user explicitly selected these permissions/i);
   assert.match(request.instructions, /Before every remote write, recheck/i);
   assert.match(request.instructions, /Never access another repository.*force-push/is);
+  assert.match(request.instructions, /Never push directly to the main branch/i);
   assert.match(request.input, /Target repository: owner\/repo/);
   assert.match(request.input, /Target branch: feature\/fix-push/);
   assert.match(request.instructions, /NOT AUTHORIZED — READ-ONLY/);
@@ -168,4 +169,20 @@ test('agent tools reject operations disabled by individual permissions', async (
       { code: 'GITHUB_AGENT_PERMISSION_DENIED' }
     );
   }
+});
+
+test('the agent refuses direct pushes to main before making GitHub requests', async () => {
+  let githubCalls = 0;
+  await assert.rejects(executeGitHubPusherTool({
+    name: 'commit_repository_changes',
+    args: {},
+    repoFullName: 'owner/repo',
+    branch: 'Main',
+    permissions: { preset: 'write_access' },
+    github: async () => { githubCalls++; throw new Error('must not run'); }
+  }), {
+    code: 'MAIN_BRANCH_PUSH_DENIED',
+    message: "permission denied : the app dosen't have the permission to push directly to the main branch for more information contact the developer of the website ."
+  });
+  assert.equal(githubCalls, 0);
 });
