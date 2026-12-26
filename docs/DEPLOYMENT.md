@@ -1,5 +1,20 @@
 # Free deployment: GitHub Pages + Render + Supabase
 
+> [!IMPORTANT]
+> Never commit secrets. The Supabase service-role/secret key, GitHub client secret, `SESSION_SECRET`, and `TOKEN_ENCRYPTION_KEY` belong only in Render's environment settings.
+
+## Contents
+
+1. [Create Supabase storage](#1-create-supabase-storage)
+2. [Create the Render service](#2-create-the-render-service)
+3. [Configure GitHub OAuth](#3-configure-github-oauth)
+4. [Lock the app to your own GitHub account](#4-lock-the-app-to-your-own-github-account)
+5. [Coding agent (optional)](#5-configure-the-github-pusher-coding-agent-optional)
+6. [GitHub Pages deployment](#6-github-pages-deployment)
+7. [What is persistent now?](#7-what-is-persistent-now)
+8. [Free-tier storage guardrails](#8-free-tier-storage-guardrails)
+9. [Security model](#9-security-model)
+
 This project intentionally does **not** use the Render filesystem for persistent application data. Render's free web services have ephemeral filesystems: anything written there is lost on restart, spin-down, or redeploy. Instead, the app keeps metadata in Supabase Postgres and project/snapshot archives in a private Supabase Storage bucket. Render runs only the Node/Express API. GitHub Pages serves the static `public/` frontend.
 
 Render currently offers free Node web services, but their filesystem is ephemeral. Supabase's Free plan currently includes 500 MB of database capacity and 1 GB of file storage; free projects may pause after inactivity. Treat the service as a hobby/personal deployment and keep an export/backup of important projects. See the linked official docs in the root README for the current quotas and limitations.
@@ -11,7 +26,7 @@ Render currently offers free Node web services, but their filesystem is ephemera
 3. Paste and run `supabase/schema.sql`.
 4. In **Project Settings → API**, copy the project URL and the server-only **service role** key.
 5. Keep the service-role key secret. Never put it in `public/`, GitHub Pages, or a client bundle.
-6. The SQL creates a private bucket named `gpp-private` with a 50 MB object limit. The app keeps individual project archives below its own 45 MB limit so it remains compatible with the Free plan's upload ceiling.
+6. The SQL creates a private bucket named `gpp-private` with a 200 MB object limit, matching the server's `MAX_ARCHIVE_MB=200` default. On Supabase Free, lower both limits as described in [§8](#8-free-tier-storage-guardrails) so archives stay under the Free plan's per-file upload ceiling.
 
 ## 2. Create the Render service
 
@@ -20,9 +35,9 @@ Render currently offers free Node web services, but their filesystem is ephemera
 3. Render can use `render.yaml`, or you can enter the equivalent settings manually.
 4. Choose the **Free** plan.
 5. Set the secrets/environment values from `.env.example` and `render.yaml`.
-6. Set `PUBLIC_BASE_URL` to the final Render URL, such as `https://github-project-pusher.onrender.com`.
-7. Set `GITHUB_CALLBACK_URL` to `https://github-project-pusher.onrender.com/auth/github/callback`.
-8. Set `FRONTEND_URL` to your GitHub Pages URL, such as `https://USERNAME.github.io/REPOSITORY`.
+6. Set `PUBLIC_BASE_URL` to the final Render URL, such as `https://YOUR-RENDER-SERVICE.onrender.com`.
+7. Set `GITHUB_CALLBACK_URL` to `https://YOUR-RENDER-SERVICE.onrender.com/auth/github/callback`.
+8. Set `FRONTEND_URL` to your GitHub Pages URL, such as `https://YOUR-USERNAME.github.io/YOUR-REPOSITORY`.
 
 ### Required secrets
 
@@ -105,7 +120,7 @@ A Render restart, spin-down, or redeploy therefore does not delete the project's
 
 The application defaults to:
 
-- `MAX_TOTAL_UPLOAD_MB=500`
+- `MAX_TOTAL_UPLOAD_MB=500` (server default; `.env.example` ships `200`)
 - `MAX_ARCHIVE_MB=200` (the same as the `gpp-private` bucket's `file_size_limit` in `supabase/schema.sql`; keep the two equal)
 - `MAX_SNAPSHOTS_PER_PROJECT=10`
 
@@ -125,3 +140,7 @@ On Supabase Free, which has a lower per-file upload ceiling, set `MAX_TOTAL_UPLO
 - Storage is private; no project archive is made public.
 
 For stronger recovery guarantees than the Free plans provide, periodically export important data. Supabase Free does not include automatic backups for the database.
+
+## Related docs
+
+- [Architecture](ARCHITECTURE.md) · [User Guide](USER_GUIDE.md) · [Cross-platform OAuth](PLATFORM_OAUTH_FIX.md) · [All docs](README.md)

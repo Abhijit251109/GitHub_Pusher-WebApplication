@@ -1,15 +1,31 @@
 # Architecture
 
-GitHub Project Pusher is split into a static frontend and a lightweight Node backend. Important state never depends on the backend instance filesystem.
+> How GitHub Pusher Studio is put together, and why your projects survive restarts.
+
+GitHub Pusher Studio is split into a static frontend and a lightweight Node backend. Important state never depends on the backend instance filesystem.
 
 ## Components
 
-- `public/` — responsive web UI and PWA shell. This directory is independently deployable to GitHub Pages.
-- `server.js` — Express API, GitHub OAuth/PKCE callback handling, encrypted GitHub token storage, project operations, snapshot management, and sync worker.
-- Supabase Postgres — users, sessions, OAuth attempts, one-time login codes, SSE tickets, projects, and snapshot metadata.
-- Supabase Storage — private compressed archives containing project working trees (including `.git`) and before/after snapshots.
-- `electron/` — desktop shell.
-- `native/android/` — checked-in Android scaffold/reference; Capacitor builds the canonical `android/` directory.
+| Component | Role |
+| --- | --- |
+| `public/` | Responsive web UI and PWA shell; independently deployable to GitHub Pages |
+| `server.js` | Express API, GitHub OAuth/PKCE callbacks, encrypted token storage, project operations, snapshots, sync worker |
+| Supabase Postgres | Users, sessions, OAuth attempts, one-time login codes, SSE tickets, projects, snapshot metadata |
+| Supabase Storage | Private compressed archives: project working trees (including `.git`) and before/after snapshots |
+| `electron/` | Desktop shell (Windows, macOS, Linux) |
+| `native/android/` | Checked-in Android scaffold/reference; Capacitor builds the canonical `android/` directory |
+
+```text
+Browser / PWA / desktop / Android
+        │  HTTPS
+        ▼
+GitHub Pages (public/) ──► Render: server.js (Express API)
+                                  │
+                    ┌─────────────┴─────────────┐
+                    ▼                           ▼
+           Supabase Postgres            Supabase Storage
+           (metadata, sessions)         (private archives)
+```
 
 ## Authentication flow
 
@@ -34,3 +50,7 @@ Because the Render filesystem is disposable, a restart or redeploy only removes 
 ## GitHub Pages
 
 `.github/workflows/pages.yml` copies `public/` to a Pages artifact and deploys it without executing Node code. Static assets use relative paths so repository-path Pages sites work. `public/config.js` can hold the backend base URL, or the login screen can ask for it on first use.
+
+## Related docs
+
+- [User Guide](USER_GUIDE.md) · [Deployment](DEPLOYMENT.md) · [Cross-platform OAuth](PLATFORM_OAUTH_FIX.md) · [All docs](README.md)

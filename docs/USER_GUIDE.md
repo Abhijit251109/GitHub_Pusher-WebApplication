@@ -1,12 +1,26 @@
 # GitHub Pusher Studio User Guide
 
+> Browse, edit, fetch, and push your projects — from web, desktop, or Android.
+
+## Contents
+
+- [Add a project](#add-a-project)
+- [Open and edit a project](#open-and-edit-a-project)
+- [Fetch Changes](#fetch-changes)
+- [Push](#push)
+- [Coding Agent](#coding-agent)
+- [Connect GitHub](#connect-github)
+- [Automatic pull](#automatic-pull)
+- [Snapshots](#snapshots)
+- [Remove a project](#remove-a-project)
+
 ## Add a project
 
 Use **Add Project** and select a project directory. The project is copied into the account's persistent library.
 
 Every selected file must arrive at its own path. The browser sends the list of files it selected, and the server compares it with what it received. If any file is missing, has the wrong size, has an unsafe name, or shares its path with another file, nothing is stored and the error lists the files. Some phone browsers drop the folder structure when you pick a folder; the app detects this and refuses the upload rather than mixing files from different subfolders.
 
-Projects added before this check existed were stored with every file at the top level, and files with the same name in different folders overwrote each other. Remove those projects and add them again.
+**Older projects:** projects added before this check existed were stored with every file at the top level, and files with the same name in different folders overwrote each other. Remove those projects and add them again.
 
 ## Open and edit a project
 
@@ -30,7 +44,14 @@ Choose **Connect GitHub** and complete GitHub authorization. No personal access 
 
 ## Coding Agent
 
-**Coding Agent** works on the selected project's linked GitHub repository and branch; it does not include unsynced workspace edits. Choose one of four presets: **Read Only** (inspect only), **Assisted** (prepare validated change proposals without modifying GitHub; review the proposal, then choose Write Access when ready to apply it), **Write Access** (edit/create/delete files and commit/push), or **Full Access** (all available capabilities). Open **Customize individual permissions** to independently control listing files, reading file contents, editing existing files, creating files, deleting files, dispatching GitHub Actions workflows, creating branches, committing, and pushing. The individual switches override the preset. Permission preferences are saved in the current browser and are sent with each run.
+**Coding Agent** works on the selected project's linked GitHub repository and branch; it does not include unsynced workspace edits. Choose one of four presets:
+
+| Preset | What it can do |
+| --- | --- |
+| **Read Only** | Inspect only |
+| **Assisted** | Prepare validated change proposals without modifying GitHub; review, then choose Write Access to apply |
+| **Write Access** | Edit/create/delete files and commit/push |
+| **Full Access** | All available capabilities | Open **Customize individual permissions** to independently control listing files, reading file contents, editing existing files, creating files, deleting files, dispatching GitHub Actions workflows, creating branches, committing, and pushing. The individual switches override the preset. Permission preferences are saved in the current browser and are sent with each run.
 
 The backend enforces these permissions for each tool call. Commit and push are separate switches, but both must be enabled for the current file-update operation. Direct pushes to `main` are denied with a permission error. A task that explicitly says not to modify, commit, or push is respected even when the matching switch is enabled. **Run GitHub Actions checks** can dispatch only active workflows that support `workflow_dispatch`; dispatching a workflow does not mean it has passed. Creating a branch does not switch the selected project branch. Use **Fetch Changes** afterward to sync any pushed commit into the app workspace.
 
@@ -64,3 +85,7 @@ If local changes are present, automatic pull is blocked and the project is marke
 ## Snapshots
 
 Before and after important synchronization events the service stores a snapshot under the project's snapshot history.
+
+## Related docs
+
+- [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md) · [All docs](README.md)
