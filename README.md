@@ -49,14 +49,64 @@ changes, and pushing projects with optional custom commit messages.
 
 ## 📸 Screenshots
 
-| | |
-|---|---|
-| ![Landing page](docs/screenshots/landing.jpg)<br>**Landing** — GitHub Pusher Studio home | ![File explorer](docs/screenshots/explorer.jpg)<br>**Explorer** — browse project folders and files |
-| ![Code editor](docs/screenshots/editor.jpg)<br>**Editor** — edit text files with a line-number gutter | ![Workspace](docs/screenshots/workspace.jpg)<br>**Workspace** — your project workspace at a glance |
-| ![My GitHub Projects](docs/screenshots/projects.jpg)<br>**Projects** — your GitHub repositories in the side panel | ![Add a project](docs/screenshots/add-project.jpg)<br>**Add project** — add a folder or files to get started |
-| ![GitHub OAuth sign-in](docs/screenshots/oauth.jpg)<br>**GitHub sign-in** — OAuth, public repos by default | ![Agent permissions](docs/screenshots/permissions.jpg)<br>**Permissions** — per-run coding-agent permission presets |
-| ![Push selected](docs/screenshots/push.jpg)<br>**Push** — review repository, branch and commit message | ![Push / pull request](docs/screenshots/push-pr.jpg)<br>**Push & PR** — push to a branch or open a pull request |
-| ![Run coding agent](docs/screenshots/run-agent.jpg)<br>**Coding agent** — optional agent, run with your chosen permissions | ![Push success](docs/screenshots/success.jpg)<br>**Success** — pushed, with confirmation |
+<div align="center">
+
+<img src="docs/screenshots/landing.jpg" width="900" alt="GitHub Pusher Studio landing page" />
+
+<br />
+<sub><b>Landing</b> — GitHub Pusher Studio home</sub>
+
+</div>
+
+<details>
+<summary><b>📸 View all screenshots</b></summary>
+
+<br />
+
+<div align="center">
+
+<img src="docs/screenshots/explorer.jpg" width="400" alt="File explorer" />
+<img src="docs/screenshots/editor.jpg" width="400" alt="Code editor" />
+
+<sub><b>Explorer</b> — browse project folders and files · <b>Editor</b> — edit text files with a line-number gutter</sub>
+
+<br /><br />
+
+<img src="docs/screenshots/workspace.jpg" width="400" alt="Workspace" />
+<img src="docs/screenshots/projects.jpg" width="400" alt="My GitHub Projects" />
+
+<sub><b>Workspace</b> — your project workspace at a glance · <b>Projects</b> — your GitHub repositories in the side panel</sub>
+
+<br /><br />
+
+<img src="docs/screenshots/add-project.jpg" width="400" alt="Add a project" />
+<img src="docs/screenshots/oauth.jpg" width="400" alt="GitHub OAuth sign-in" />
+
+<sub><b>Add project</b> — add a folder or files to get started · <b>GitHub sign-in</b> — OAuth, public repos by default</sub>
+
+<br /><br />
+
+<img src="docs/screenshots/permissions.jpg" width="400" alt="Agent permissions" />
+<img src="docs/screenshots/push.jpg" width="400" alt="Push selected" />
+
+<sub><b>Permissions</b> — per-run coding-agent permission presets · <b>Push</b> — review repository, branch and commit message</sub>
+
+<br /><br />
+
+<img src="docs/screenshots/push-pr.jpg" width="400" alt="Push / pull request" />
+<img src="docs/screenshots/run-agent.jpg" width="400" alt="Run coding agent" />
+
+<sub><b>Push &amp; PR</b> — push to a branch or open a pull request · <b>Coding agent</b> — optional agent, run with your chosen permissions</sub>
+
+<br /><br />
+
+<img src="docs/screenshots/success.jpg" width="400" alt="Push success" />
+
+<sub><b>Success</b> — pushed, with confirmation</sub>
+
+</div>
+
+</details>
 
 ---
 
